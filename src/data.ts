@@ -90,6 +90,13 @@ export const INITIAL_PRODUCTS: Product[] = [
   { id: '7', name: 'Licence SaaS annuelle', sku: 'LIC-SAAS', type: 'product', unit: 'licence', price: 320_000, tax: 18, used: 14, ico: 'sparkles',      color: 'ico-violet' },
   { id: '8', name: 'Nom de domaine (.bf)',  sku: 'DOM-BF',   type: 'product', unit: 'an',      price: 18_000,  tax: 18, used: 26, ico: 'world',         color: 'ico-green'  },
   { id: '9', name: 'Certificat SSL',        sku: 'SEC-SSL',  type: 'product', unit: 'an',      price: 25_000,  tax: 18, used: 19, ico: 'lock',          color: 'ico-rose'   },
+  // Goods whose stock is followed (PRO-247); their demo movements are in lib/api/stock.ts
+  { id: '10', name: 'Ciment CPA 45, sac de 50 kg',      sku: 'CIM-45-50', type: 'product', unit: 'sac',     price: 6_500, tax: 18, used: 6, ico: 'tag', color: 'ico-green', trackStock: true, stockAlert: 40 },
+  { id: '11', name: 'Fer à béton 10 mm, barre de 12 m', sku: 'FER-10-12', type: 'product', unit: 'barre',   price: 4_200, tax: 18, used: 4, ico: 'tag', color: 'ico-green', trackStock: true, stockAlert: 50 },
+  // Goods followed unit by unit, by serial number
+  { id: '13', name: 'Ordinateur portable HP 250 G9', sku: 'HP-250-G9', type: 'product', unit: 'unité', price: 385_000, tax: 18, used: 2, ico: 'tag', color: 'ico-green', trackStock: true, stockAlert: 2, trackSerials: true, serialLabel: 'N° de série' },
+  { id: '14', name: 'Téléphone Samsung Galaxy A15',  sku: 'SAM-A15',   type: 'product', unit: 'unité', price: 95_000,  tax: 18, used: 1, ico: 'tag', color: 'ico-green', trackStock: true, stockAlert: 3, trackSerials: true, serialLabel: 'IMEI' },
+  { id: '12', name: 'Tôle ondulée 3 m',                 sku: 'TOL-OND-3', type: 'product', unit: 'feuille', price: 5_800, tax: 18, used: 3, ico: 'tag', color: 'ico-green', trackStock: true, stockAlert: 30 },
 ];
 
 // ---------------------------------------------------------------------------
