@@ -7,7 +7,8 @@ import ConfirmModal from '@/components/ConfirmModal';
 import SendDocumentDialog, { type SendChannel } from '@/components/SendDocumentDialog';
 import { PageSkeleton } from '@/components/SkeletonLoader';
 import { useApp } from '@/context/AppContext';
-import { removeInvoice, updateInvoice, createInvoice, newDraftId, claimOriginal } from '@/lib/api/invoices';
+import { removeInvoice, updateInvoice, claimOriginal } from '@/lib/api/invoices';
+import { saveInvoiceDraft } from '@/lib/api/invoice-drafts';
 import { originalOrCopy, partiesAtIssue } from '@/lib/invoice-copy';
 import { invoiceRef, isIssuedLockedError } from '@/lib/invoice-number';
 import { createActivity } from '@/lib/api/activities';
@@ -19,7 +20,7 @@ import { paymentMethodsNotReadyMessage, usePaymentMethods } from '@/lib/use-paym
 import { lineItemsError } from '@/lib/line-validation';
 import { invoiceMessage } from '@/lib/document-messages';
 import { contactValue } from '@/lib/share-links';
-import { fetchLineItems, saveLineItems } from '@/lib/api/line-items';
+import { fetchLineItems } from '@/lib/api/line-items';
 import { fetchCreditNotes } from '@/lib/api/credit-notes';
 import { useComplianceGuard } from '@/lib/use-compliance-guard';
 import { isInvoiceLimitError } from '@/lib/invoice-limit';
@@ -42,6 +43,7 @@ import { invoiceBadge, fmtDateTime } from '@/lib/invoice-view';
 import { invoiceTotalMention } from '@/lib/amount-in-words';
 import { formatCadastralRef } from '@/lib/cadastral';
 import { serialsNote } from '@/lib/stock';
+import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
 
 const BillioLogoSvg = () => (
@@ -171,17 +173,14 @@ export default function InvoicePage() {
       const termDays = Number.isFinite(sourceTerm) ? Math.max(0, sourceTerm) : 14;
       const issued = todayISO();
       const due = new Date(Date.parse(issued + 'T00:00:00Z') + termDays * 86_400_000).toISOString().slice(0, 10);
-      const id = newDraftId();
-      const copy = { id, subject: invoice.subject, client: invoice.client, issued, due, amount: total, status: 'draft' as const, discountPct, notes: invoice.notes };
-      // The copy belongs to whoever duplicates it (set by the database, PRO-172)
-      const stored = await createInvoice(orgId, copy);
-      try {
-        await saveLineItems(orgId, lines, { invoiceId: id });
-      } catch (err) {
-        await removeInvoice(orgId, id).catch(e => console.error('[rollback] removeInvoice failed:', e));
-        throw err;
-      }
-      setInvoices(prev => prev.some(i => i.id === id) ? prev : [{ ...copy, ownerId: stored.ownerId, ownerName: stored.ownerName }, ...prev]);
+      // The copy and its lines are created together (PRO-183). It belongs to whoever duplicates it
+      // (set by the database, PRO-172), and names no unit: it sells other ones than its model
+      const copy = await saveInvoiceDraft(orgId, {
+        fields: { client: invoice.client, subject: invoice.subject, issued, due, discountPct, amount: total, notes: invoice.notes ?? null },
+        lines: lines.map(l => ({ ...l, serials: undefined })),
+      });
+      const id = copy.id;
+      setInvoices(prev => prev.some(i => i.id === id) ? prev : [copy, ...prev]);
       showToast(`Brouillon #${id} créé à partir de #${invoiceRef(invoice)}`);
       navigate(`/invoices/${id}`);
     } catch (err) {
@@ -246,8 +245,8 @@ export default function InvoicePage() {
         client: parties.client,
         biz: parties.biz,
         duplicate,
-        paymentTerms: orgSettings.paymentTerms || 'Net 14 jours',
-        deliveryTerms: orgSettings.deliveryTerms || 'À convenir',
+        paymentTerms: documentTerms(invoice, orgSettings).payment,
+        deliveryTerms: documentTerms(invoice, orgSettings).delivery,
         paymentMethods,
         paymentUrl,
       }));
@@ -467,9 +466,9 @@ export default function InvoicePage() {
                   <div className="k">Échéance</div>
                   <div className={`v${isOverdue ? ' due' : ''}`}>{fmtDateLong(invoice.due)}</div>
                   <div className="k">Paiement</div>
-                  <div className="v">{orgSettings.paymentTerms || 'Net 14 jours'}</div>
+                  <div className="v">{documentTerms(invoice, orgSettings).payment}</div>
                   <div className="k">Livraison</div>
-                  <div className="v">{orgSettings.deliveryTerms || 'À convenir'}</div>
+                  <div className="v">{documentTerms(invoice, orgSettings).delivery}</div>
                 </div>
               </div>
             </div>
@@ -496,7 +495,7 @@ export default function InvoicePage() {
                   <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--color-text-tertiary)', padding: '16px 0' }}>Aucune ligne</td></tr>
                 ) : lines.map(li => (
                   <tr key={li.id}>
-                    <td><div className="li-desc">{li.desc}</div>{serialsNote(li) && <div className="li-units">{serialsNote(li)}</div>}</td>
+                    <td><div className="li-desc">{li.desc}</div>{li.detail && <div className="li-detail">{li.detail}</div>}{serialsNote(li) && <div className="li-units">{serialsNote(li)}</div>}</td>
                     <td style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>{li.unit ?? 'unité'}</td>
                     <td className="r">{li.qty}</td>
                     <td className="r">{fmt(li.price)}</td>
@@ -552,7 +551,7 @@ export default function InvoicePage() {
                 {invoice.notes
                   ? <RichTextView doc={invoice.notes} className="pp-note rich-text" />
                   : <div className="pp-note">
-                      Merci pour votre confiance. Conditions de paiement : {orgSettings.paymentTerms || 'Net 14 jours'}.
+                      Merci pour votre confiance. Conditions de paiement : {documentTerms(invoice, orgSettings).payment}.
                     </div>}
               </div>
             </div>

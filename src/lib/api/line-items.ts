@@ -11,6 +11,7 @@ function dbToLineItem(row: Record<string, unknown>): LineItem {
     unit:  String(row.unit ?? 'unité'),
     qty:   Number(row.qty),
     price: Number(row.price),
+    ...(row.detail ? { detail: String(row.detail) } : {}),
     ...(row.product_id ? { productId: String(row.product_id) } : {}),
     ...(isTaxGroup(row.tax_group) ? { taxGroup: row.tax_group } : {}),
     ...(Array.isArray(row.serials) && row.serials.length ? { serials: row.serials.map(String) } : {}),
@@ -26,9 +27,24 @@ export async function fetchLineItems(
   if (opts.invoiceId) query = query.eq('invoice_id', opts.invoiceId);
   else if (opts.quoteId) query = query.eq('quote_id', opts.quoteId);
   else return [];
-  const { data, error } = await query;
+  // In the order they were saved in (PRO-186); lines from before that have no position
+  const { data, error } = await query.order('position', { ascending: true, nullsFirst: false });
   if (error) throw error;
   return (data ?? []).map(r => dbToLineItem(r as Record<string, unknown>));
+}
+
+/** A line as the draft-saving database functions take it (PRO-183). */
+export function lineRow(l: LineItem): Record<string, unknown> {
+  return {
+    description: l.desc,
+    detail:      l.detail?.trim() || null,
+    unit:        l.unit ?? 'unité',
+    qty:         l.qty,
+    price:       l.price,
+    product_id:  l.productId ?? null,
+    tax_group:   l.taxGroup ?? null,
+    serials:     l.serials?.length ? l.serials : null,
+  };
 }
 
 export async function saveLineItems(
@@ -37,7 +53,9 @@ export async function saveLineItems(
   opts: { invoiceId?: string; quoteId?: string },
 ): Promise<void> {
   if (MOCK || lines.length === 0) return;
-  const rows = lines.map(l => ({
+  const rows = lines.map((l, i) => ({
+    position:    i + 1,
+    detail:      l.detail?.trim() || null,
     org_id:      orgId,
     invoice_id:  opts.invoiceId  ?? null,
     quote_id:    opts.quoteId    ?? null,
