@@ -10,13 +10,19 @@ import { supabase } from '@/lib/supabase';
 import { MOCK_TEAM } from '@/data';
 import { authHeaders } from '@/lib/api/worker-auth';
 import {
-  DOC_KINDS, FIELD_KEYS, LINK_KEYS, LINK_COLUMN, applyPatch, readValues, readingStatus, safeFileName,
+  DOC_KINDS, FIELD_KEYS, LINK_KEYS, LINK_COLUMN, applyPatch, documentRefusal, insertLinks, readValues, readingStatus, safeFileName,
   titleFromFileName, vaultFileError,
   type DocKind, type DocumentPatch, type FieldKey, type FieldMeta, type FieldMetas, type ReadStatus,
-  type ReadValues, type VaultDocument, type VaultLinks,
+  type ReadValues, type VaultDocument, type VaultLink, type VaultLinks,
 } from '@/lib/vault';
 
 const MOCK = import.meta.env.VITE_MOCK_AUTH === 'true';
+
+/** A refusal of the documents table's checks becomes an Error with its French message; anything else is kept. */
+function asUserError(error: unknown): unknown {
+  const message = documentRefusal(error);
+  return message ? new Error(message, { cause: error }) : error;
+}
 const BUCKET = 'documents';
 
 const READ_STATUSES: ReadStatus[] = ['pending', 'reading', 'read', 'to_check', 'unreadable', 'failed'];
@@ -166,20 +172,24 @@ export async function fetchDocument(orgId: string, id: string): Promise<VaultDoc
 
 // ---- writes ------------------------------------------------------------------------------------------------------
 
-/** Stores the file and its row; the database starts it unread. Removes the file when the row can't be saved. */
-export async function uploadDocument(orgId: string, file: File): Promise<VaultDocument> {
+/**
+ * Stores the file and its row; the database starts it unread. Removes the file when the row can't be saved.
+ * With `link`, the document is linked to that record from the start (an import from a client record).
+ */
+export async function uploadDocument(orgId: string, file: File, link?: VaultLink): Promise<VaultDocument> {
   const err = vaultFileError(file);
   if (err) throw new Error(err);
   const path = `${orgId}/${crypto.randomUUID()}-${safeFileName(file.name)}`;
   const row = {
     org_id: orgId, kind: 'autre', title: titleFromFileName(file.name),
     file_path: path, file_name: file.name, mime_type: file.type, size_bytes: file.size,
+    ...insertLinks(link),
   };
   if (MOCK) {
     mockFiles.set(path, URL.createObjectURL(file));
     const doc: VaultDocument = {
       id: crypto.randomUUID(), kind: 'autre', title: row.title, fileName: file.name, filePath: path,
-      mimeType: file.type, sizeBytes: file.size, fields: {}, readStatus: 'pending', links: {},
+      mimeType: file.type, sizeBytes: file.size, fields: {}, readStatus: 'pending', links: link ? { [link.key]: link.id } : {},
       uploadedBy: 'mock-user', uploadedByName: MOCK_TEAM[0]?.name, uploadedAt: mockNow(), source: 'vault',
     };
     mockList().unshift(doc);
@@ -191,7 +201,7 @@ export async function uploadDocument(orgId: string, file: File): Promise<VaultDo
   if (error) {
     // Don't leave a file nobody points to (only admins may delete files: best effort)
     await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
-    throw error;
+    throw asUserError(error);
   }
   return dbToDocument(data as Record<string, unknown>);
 }
@@ -245,7 +255,7 @@ export async function updateDocument(orgId: string, id: string, patch: DocumentP
     return { ...list[i]! };
   }
   const { data, error } = await supabase.from('documents').update(patch).eq('org_id', orgId).eq('id', id).select();
-  if (error) throw error;
+  if (error) throw asUserError(error);
   if (!data?.length) {
     const onlyLinks = Object.keys(patch).every(k => (Object.values(LINK_COLUMN) as string[]).includes(k));
     if (onlyLinks) return null;

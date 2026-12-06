@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { useDialogFocus } from '@/lib/use-dialog-focus';
 import { useOrgBranding } from '@/lib/use-branding';
 import { documentImages } from '@/lib/api/branding';
 import { canWrite, canDelete, canCredit } from '@/lib/permissions';
@@ -48,6 +49,24 @@ import { formatCadastralRef } from '@/lib/cadastral';
 import { serialsNote } from '@/lib/stock';
 import { documentTerms } from '@/lib/invoice-editor';
 import { clientTypeDef, clientTypeOf } from '@/lib/client-type';
+import '@/lib/template-fonts';
+
+/** The box of a modal dialog: focus kept inside, Escape closes, labelled by its title. */
+function ModalBox({ initial, onClose, children }: {
+  initial?: string;
+  onClose: () => void;
+  /** Gets the id to give the title */
+  children: (titleId: string) => ReactNode;
+}) {
+  const titleId = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, { onClose, initial });
+  return (
+    <div ref={ref} className="inv-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()}>
+      {children(titleId)}
+    </div>
+  );
+}
 
 const BillioLogoSvg = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -488,7 +507,7 @@ export default function InvoicePage() {
             <div className="pp-subject"><span className="pp-subject-label">Objet :</span>{invoice.subject}</div>
 
             {linesError && (
-              <div role="alert" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: '#FCEBEB', color: '#A32D2D', fontSize: 13 }}>
+              <div role="alert" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: 'var(--status-late-tint)', color: 'var(--status-late)', fontSize: 13 }}>
                 Impossible de charger les lignes de cette facture. Le détail et les totaux ci-dessous sont incomplets — rechargez la page.
               </div>
             )}
@@ -626,9 +645,9 @@ export default function InvoicePage() {
     })()}
     {payDialog && (
       <div className="inv-overlay" onClick={() => setPayDialog(false)}>
-        <div className="inv-modal" onClick={e => e.stopPropagation()}>
+        <ModalBox initial='.inv-modal-body input[type="number"]' onClose={() => setPayDialog(false)}>{titleId => (<>
           <div className="inv-modal-head">
-            <div className="inv-modal-title">
+            <div className="inv-modal-title" id={titleId}>
               <Icon name="cash" size={16} ariaHidden />
               Enregistrer un paiement
             </div>
@@ -738,8 +757,8 @@ export default function InvoicePage() {
             <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
               <div>Montant réglé : <b>{fmt(payAmount)} F CFA</b>{payAmount < balance && <> · reste ensuite {fmt(balance - payAmount)} F CFA</>}</div>
               {(tvaRetenue > 0 || serviceWithholding > 0) && (<>
-                {tvaRetenue > 0       && <div style={{ color: '#276C2B' }}>TVA retenue (4449) : −{fmt(tvaRetenue)} F</div>}
-                {serviceWithholding > 0 && <div style={{ color: '#8A5207' }}>Ret. services (4091) : −{fmt(serviceWithholding)} F</div>}
+                {tvaRetenue > 0       && <div style={{ color: 'var(--pos)' }}>TVA retenue (4449) : −{fmt(tvaRetenue)} F</div>}
+                {serviceWithholding > 0 && <div style={{ color: 'var(--status-partial)' }}>Ret. services (4091) : −{fmt(serviceWithholding)} F</div>}
                 <div style={{ fontWeight: 700 }}>Vous recevrez : {fmt(payAmount - tvaRetenue - serviceWithholding)} F CFA</div>
               </>)}
             </div>
@@ -750,7 +769,7 @@ export default function InvoicePage() {
               <Icon name="check" size={14} ariaHidden /> {paySaving ? 'Enregistrement…' : 'Confirmer'}
             </button>
           </div>
-        </div>
+        </>)}</ModalBox>
       </div>
     )}
       {deleteDialog && (
